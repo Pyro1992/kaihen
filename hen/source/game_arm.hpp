@@ -49,6 +49,12 @@ class GameArm {
     /// [hbloader] override_key of kaiHEN's configuration: the HidNpadButton
     /// that, held at a game's launch, opens hbmenu.
     void setOverrideButton(u64 button) { override_button_ = button; }
+    /// [hbloader] album of kaiHEN's configuration: whether the Album opens
+    /// hbmenu unless the override button is held.
+    void setAlbumHbmenu(bool enabled) { album_hbmenu_ = enabled; }
+    /// Whether the Album process that has just started runs its own code,
+    /// without nx-hbloader. Ends the wait for that process.
+    bool takeOriginalAlbum();
     /// The FS-owned table is published only after the built-in resident and
     /// its CodeFS hooks are installed. Zero means LayeredFS is not active.
     Result setLayeredFsBindingTable(u64 address);
@@ -126,6 +132,7 @@ class GameArm {
     Result pollProcessExit();
     Result publishCodeFsDonor(u64 object);
     Result publishHomebrewProgram(u64 program_id);
+    void updateAlbumView();
     Result restoreGate(Result result, State on_success = State::WaitProcess);
     void resumeAfterRestore(State target);
     Result inspectGameRequest(const u8 request[ounce::LoaderRequestSize], GameRequest& kind,
@@ -166,6 +173,14 @@ class GameArm {
     u64 second_mount_deadline_ = 0;
     bool input_ready_ = false;
     u64 override_button_ = HidNpadButton_R;
+    bool album_hbmenu_ = false;
+    /// The Album's view is without nx-hbloader at the moment.
+    bool album_original_ = false;
+    /// The Album's view stays so until this tick, after the button ...
+    u64 album_button_tick_ = 0;
+    /// ... and until this one while a mounted Album has no process yet. The
+    /// button does not park Loader meanwhile.
+    u64 original_album_deadline_ = 0;
     /// When the pad settings may be applied again (reapplyInputSettings).
     u64 input_reapply_tick_ = 0;
     bool input_reapplied_logged_ = false;

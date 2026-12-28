@@ -385,6 +385,42 @@ void testCreport(const CodeFsFileMethods& file_methods,
     assert(result.status == CodeFsMountStatus::NativeOnly);
 }
 
+/// The Album: with the setting, its view gets nx-hbloader as its rtld. A mod's
+/// own rtld takes its place, and no other applet gets it.
+void testAlbum(const CodeFsFileMethods& file_methods,
+               const CodeFsDirectoryMethods& directory_methods) {
+    static CodeFsMountWorkspace workspace;
+    loose_folder_exists = false;
+    patch_folder_exists = false;
+    package.clear();
+    std::memcpy(policy + 0x90, &AlbumProgramId, sizeof(AlbumProgramId));
+    const auto mount = [&](uint64_t program_id, bool serve_album) {
+        return prepareCodeFsMount(&native_fs, &sd_fs, program_id, file_methods,
+                                  directory_methods, &workspace, true, true,
+                                  serve_album).status;
+    };
+
+    assert(mount(AlbumProgramId, true) == CodeFsMountStatus::Ready);
+    const auto* rtld = findCodeFsViewEntry(workspace.view, workspace.view_count,
+                                           "/rtld");
+    assert(rtld && rtld->source == CodeFsSource::Module);
+    assert(std::strcmp(workspace.module_path, HomebrewLoaderPath) == 0);
+    assert(mount(AlbumProgramId, false) == CodeFsMountStatus::NativeOnly);
+
+    const CodeFsFileSpec mod_rtld[] = {{"rtld", 0x3000}};
+    loose_folder_exists = true;
+    loose_files = mod_rtld;
+    loose_file_count = 1;
+    assert(mount(AlbumProgramId, true) == CodeFsMountStatus::Ready);
+    rtld = findCodeFsViewEntry(workspace.view, workspace.view_count, "/rtld");
+    assert(rtld && rtld->source == CodeFsSource::Loose && !workspace.module_path[0]);
+
+    loose_folder_exists = false;
+    const uint64_t other = 0x040000000000100eull;
+    std::memcpy(policy + 0x90, &other, sizeof(other));
+    assert(mount(other, true) == CodeFsMountStatus::NativeOnly);
+}
+
 } // namespace
 
 int main() {
@@ -606,4 +642,5 @@ int main() {
     testAttachModule(file_methods, directory_methods, program_id);
     testSystemProgram(file_methods, directory_methods);
     testCreport(file_methods, directory_methods);
+    testAlbum(file_methods, directory_methods);
 }

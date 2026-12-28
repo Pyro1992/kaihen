@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "program_id.hpp"
 #include "codefs_identity.hpp"
 #include "codefs_package.hpp"
 #include "codefs_scan.hpp"
@@ -87,6 +88,11 @@ inline constexpr uint64_t CreportProgramId = 0x0400000000000036;
 inline constexpr char CreportPath[] = "/kaihen/bin/creport/rtld";
 static_assert(sizeof(CreportPath) <= CodeFsModPathCapacity);
 
+/// nx-hbloader on the SD card, as the release installs it.
+inline constexpr char HomebrewLoaderPath[] = "/kaihen/bin/game/main";
+
+static_assert(sizeof(HomebrewLoaderPath) <= CodeFsModPathCapacity);
+
 /// Prepare an ExeFS view for one *already qualified native* CodeFS object.
 /// This function does not install a hook or publish the workspace to readers.
 /// The caller owns its FS-heap allocation and must retain it for the object's
@@ -95,7 +101,8 @@ static_assert(sizeof(CreportPath) <= CodeFsModPathCapacity);
 /// kaiHEN's attach module (AttachModulePath), when that file exists: such a
 /// game gets a view even without mods. With @p serve_creport, creport's
 /// view gets kaiHEN's creport (CreportPath) as its rtld, when that file exists
-/// and the view has no rtld of its own.
+/// and the view has no rtld of its own. With @p serve_album, the Album's view
+/// gets nx-hbloader (HomebrewLoaderPath) as its rtld under the same conditions.
 CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                                      void* sd_filesystem,
                                      uint64_t requested_program_id,
@@ -103,10 +110,8 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                                      const CodeFsDirectoryMethods& directory_methods,
                                      CodeFsMountWorkspace* workspace,
                                      bool add_module = false,
-                                     bool serve_creport = false);
-
-/// nx-hbloader on the SD card, as the release installs it.
-inline constexpr char HomebrewLoaderPath[] = "/kaihen/bin/game/main";
+                                     bool serve_creport = false,
+                                     bool serve_album = false);
 
 /// Prepares the view of an R launch of a Switch 1 game: the native ExeFS
 /// with nx-hbloader as its rtld, without the game's mods. rtld runs first in

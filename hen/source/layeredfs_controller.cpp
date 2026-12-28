@@ -98,6 +98,7 @@ void LayeredFsController::setConfig(const KaihenConfig& config) {
     module_settings_ = {};
     module_settings_.attach = config.modules_attach;
     module_settings_.creport = config.modules_creport;
+    module_settings_.album = config.hbloader_album;
     static_assert(KaihenMaxGameSections <= LayeredFs::CodeFsModuleOverrideCapacity);
     for (size_t index = 0; index < config.game_count; index++) {
         const KaihenGameSettings& game = config.games[index];

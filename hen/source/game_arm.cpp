@@ -39,6 +39,10 @@ constexpr Result PathNotFound = MAKERESULT(2, 1);
 /// OpenCodeFileSystem request and in readSignedPolicy.
 constexpr u32 GameAttributes = 1;
 constexpr u32 NativeNpadRevision = 5;
+/// How long a mount of the Album's code waits for its process.
+constexpr u64 OriginalAlbumWaitNs = 5000000000;
+/// How long the Album stays unchanged after the override button is let go.
+constexpr u64 AlbumButtonHoldNs = 1000000000;
 constexpr char GamePackagePath[] = "@Sdcard:/kaihen/bin/game/exefs.nsp";
 constexpr char GameMainPath[] = "/kaihen/bin/game/main";
 constexpr char GamePolicyPath[] = "/kaihen/bin/game/main.npdm";
@@ -359,6 +363,45 @@ Result GameArm::publishHomebrewProgram(u64 program_id) {
     return 0;
 }
 
+/// Chooses what the Album's next code mount gets: nx-hbloader as its rtld, or,
+/// from the moment the override button is held, the Album's own code alone. FS
+/// prepares that view before HEN sees the request, so the choice has to be in
+/// the binding table by then: it is written before Loader is parked. Only in
+/// states in which HEN's memory channel is free. A failure is tried again.
+void GameArm::updateAlbumView() {
+    if (!album_hbmenu_ || !layeredfs_binding_table_ || !input_ready_ ||
+        (state_ != State::WaitForInput && state_ != State::ParkGate &&
+         state_ != State::WaitExit)) {
+        return;
+    }
+    const u64 now = armGetSystemTick();
+    if (state_ == State::ParkGate || overrideButtonHeld()) {
+        album_button_tick_ = now + armNsToTicks(AlbumButtonHoldNs);
+    }
+    const bool original = now < album_button_tick_ || now < original_album_deadline_;
+    if (original == album_original_) return;
+
+    const u64 address = layeredfs_binding_table_ +
+        offsetof(LayeredFs::CodeFsBindingTable, modules) +
+        offsetof(LayeredFs::CodeFsModuleSettings, album);
+    const u32 album = original ? 0 : 1;
+    LayeredFsHeapChannel channel(memory_config_.storage,
+                                 memory_config_.pointer_offset,
+                                 memory_config_.data_offset);
+    if (R_FAILED(channel.begin())) return;
+    Result rc = channel.write(address, &album, sizeof(album));
+    if (R_SUCCEEDED(rc)) {
+        u32 observed = 0;
+        rc = channel.read(address, &observed, sizeof(observed));
+        if (R_SUCCEEDED(rc) && observed != album) rc = UnexpectedState;
+    }
+    const Result restore = channel.restore();
+    if (R_SUCCEEDED(rc) && R_SUCCEEDED(restore)) album_original_ = original;
+    hen::logWrite("hen album: view %s rc=0x%x restore=0x%x state=%u",
+                  original ? "album" : "hbmenu", static_cast<unsigned>(rc),
+                  static_cast<unsigned>(restore), static_cast<unsigned>(state_));
+}
+
 Result GameArm::publishCodeFsDonor(u64 object) {
     if (!layeredfs_binding_table_) return 0;
     const u64 address = layeredfs_binding_table_ +
@@ -402,6 +445,7 @@ void GameArm::fault(Result result) {
 
 void GameArm::step() {
     Result rc = 0;
+    updateAlbumView();
     switch (state_) {
     case State::Inactive:
     case State::Fault:
@@ -517,6 +561,9 @@ bool GameArm::applicationRunning() const {
 /// Parks Loader while the button is held and no application runs. The button
 /// must still be held when a game's first code mount arrives.
 Result GameArm::waitForInput() {
+    if (armGetSystemTick() < original_album_deadline_) {
+        return 0;
+    }
     const InputChoice choice = sampleOverrideButton();
     if (choice == InputChoice::Unknown) {
         reapplyInputSettings();
@@ -572,6 +619,9 @@ Result GameArm::inspectGameRequest(const u8 request[ounce::LoaderRequestSize],
     // Any application from any storage: the R selection decides which launch
     // is armed, not the title.
     const ounce::CodeMountArguments& arguments = decoded.arguments;
+    if (decoded.open_code && arguments.program_id == LayeredFs::AlbumProgramId) {
+        title = arguments.program_id;
+    }
     if (!decoded.open_code || !isApplicationProgram(arguments.program_id)) {
         return 0;
     }
@@ -646,6 +696,11 @@ bool GameArm::overrideButtonHeld() const {
         }
     }
     return false;
+}
+
+bool GameArm::takeOriginalAlbum() {
+    original_album_deadline_ = 0;
+    return album_original_;
 }
 
 GameArm::InputChoice GameArm::sampleOverrideButton() {
@@ -750,6 +805,15 @@ Result GameArm::receiveGameMount() {
     trace_.write(GameTracePoint_RequestInspected, rc, static_cast<u32>(kind));
     if (R_FAILED(rc)) {
         return restoreGate(rc);
+    }
+    if (title == LayeredFs::AlbumProgramId && status_.mounts == 0) {
+        // This mount got the Album's own code (updateAlbumView), and the next
+        // one of the same launch must, too. HEN needs PM to find the new
+        // process, so Loader goes on at once, even while the button is held.
+        if (album_original_) {
+            original_album_deadline_ = armGetSystemTick() + armNsToTicks(OriginalAlbumWaitNs);
+        }
+        return restoreGate(0, State::OpenPackage);
     }
     if (kind != GameRequest::Other && status_.mounts == 0 && !overrideButtonHeld()) {
         // Let go before the game started: it starts as it would without R.

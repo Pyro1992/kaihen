@@ -23,6 +23,8 @@
 #include "plugin_image.hpp"
 #include "../../common/plugin_folder.hpp"
 #include "../../common/sd_writer.hpp"
+#include "../../layeredfs/program_id.hpp"
+#include "../../libkaihen/source/plugin_startup.h"
 
 namespace {
 
@@ -47,6 +49,8 @@ constexpr Result PathNotFound = MAKERESULT(2, 1);
 constexpr u64 ReloadPollNs = 100000000;
 /// How often HEN asks PM which application runs, to tell the plugins of a change.
 constexpr u64 ApplicationPollNs = 500000000;
+/// How often HEN looks for the Album. nx-hbloader waits for it in there.
+constexpr u64 AlbumPollNs = 200000000;
 /// How long the new HEN lets the old one take to exit, and then how long it
 /// waits for LayeredFS before it starts the plugins.
 constexpr u64 TakeoverNs = 10000000000;
@@ -219,6 +223,7 @@ void HenServer::stepBetweenRequests() {
     // PM is not asked then.
     if (!launcher_.busy() && !reloader_.busy() && !game_.holdsLoader()) {
         publishApplication();
+        serveAlbum();
     }
     if (!launcher_.ownsGate() && layeredfs_.step()) {
         game_.step();
@@ -730,6 +735,7 @@ Result HenServer::adoptFilesystemRoot(Handle copied_root) {
     layeredfs_.setFilesystemRoot(fs_root_);
     layeredfs_.setConfig(config_);
     game_.setOverrideButton(config_.hbloader_override_button);
+    game_.setAlbumHbmenu(config_.hbloader_album);
     return 0;
 }
 
@@ -830,6 +836,53 @@ void HenServer::publishApplication() {
             removePlugin(index - 1);
         }
     }
+}
+
+/// Lets nx-hbloader run in the Album ([hbloader] album). LayeredFS serves it as
+/// the Album's rtld, but the Album's policy has no ldr:ro, through which a game's
+/// nx-hbloader reaches RO and HEN. HEN therefore leaves a session on its SM proxy
+/// for the new Album process in FS's handoff broker, which the Album can reach
+/// with its own fsp-srv permission. The broker has one slot, which a plugin's
+/// start also uses: this is called only while no plugin is being started.
+/// With the override button held, the Album runs its own code only
+/// (GameArm::updateAlbumView) and gets nothing.
+void HenServer::serveAlbum() {
+    const u64 now = armGetSystemTick();
+    if (!config_.hbloader_album || !config_.layeredfs_enabled || now < album_next_poll_ ||
+        !serviceIsActive(pmdmntGetServiceSession())) {
+        return;
+    }
+    album_next_poll_ = now + armNsToTicks(AlbumPollNs);
+
+    u64 process = 0;
+    if (R_FAILED(pmdmntGetProcessId(&process, LayeredFs::AlbumProgramId))) {
+        process = 0;
+    }
+    if (process == album_process_) {
+        return;
+    }
+    if (album_process_) {
+        // The old Album has exited. It may not have taken its session.
+        pluginCancelHandoff(fs_root_);
+        album_process_ = 0;
+    }
+    if (!process) {
+        return;
+    }
+    const bool original = game_.takeOriginalAlbum();
+    Result rc = 0;
+    if (!original) {
+        Handle session = INVALID_HANDLE;
+        rc = sm_proxy_.openSession(&session);
+        if (R_SUCCEEDED(rc)) {
+            rc = pluginPutHandoff(fs_root_, process, session);
+            svcCloseHandle(session);
+        }
+    }
+    // One attempt for each Album process: a failure is the same the next time.
+    album_process_ = process;
+    hen::logWrite("hen album: process %lu %s rc=0x%x", static_cast<unsigned long>(process),
+                  original ? "album" : "hbmenu", static_cast<unsigned>(rc));
 }
 
 //-----------------------------------------------------------------------------

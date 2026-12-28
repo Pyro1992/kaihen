@@ -303,7 +303,8 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                                      const CodeFsFileMethods& file_methods,
                                      const CodeFsDirectoryMethods& directory_methods,
                                      CodeFsMountWorkspace* workspace,
-                                     bool add_module, bool serve_creport) {
+                                     bool add_module, bool serve_creport,
+                                     bool serve_album) {
     const CodeFsScanResult no_scan = {CodeFsScanStatus::InvalidInput, 0};
     if (!native_filesystem || !sd_filesystem || !workspace) {
         return {CodeFsMountStatus::InvalidInput,
@@ -340,9 +341,12 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
         isApplicationProgramId(requested_program_id) &&
         sdFileSize(sd_filesystem, file_methods, AttachModulePath, &module_size);
     uint64_t rtld_size = 0;
-    const bool rtld = serve_creport &&
-        requested_program_id == CreportProgramId &&
-        sdFileSize(sd_filesystem, file_methods, CreportPath, &rtld_size);
+    const char* const rtld_path =
+        serve_creport && requested_program_id == CreportProgramId ? CreportPath
+        : serve_album && requested_program_id == AlbumProgramId ? HomebrewLoaderPath
+        : nullptr;
+    const bool rtld = rtld_path &&
+        sdFileSize(sd_filesystem, file_methods, rtld_path, &rtld_size);
     if (!has_mods && !module && !rtld) {
         return {CodeFsMountStatus::NativeOnly,
                 CodeFsIdentityStatus::NotChecked, loose_scan,
@@ -399,7 +403,8 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
     // The module is for 64-bit code: a 32-bit game keeps its own modules.
     const bool module_added = module && identity.is_64bit &&
         addCodeFsModule(workspace->view, CodeFsMaxFiles, &view_count, module_size);
-    // kaiHEN's creport is creport's rtld unless a mod brings its own.
+    // kaiHEN's creport is creport's rtld, and nx-hbloader the Album's, unless
+    // a mod brings its own.
     const bool rtld_added = rtld && view_count < CodeFsMaxFiles &&
         !findCodeFsViewEntry(workspace->view, view_count, "/rtld");
     if (rtld_added) {
@@ -412,7 +417,7 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
         entry.source_index = 0;
     }
     const char* const shipped = module_added ? AttachModulePath
-        : rtld_added ? CreportPath : nullptr;
+        : rtld_added ? rtld_path : nullptr;
     if (shipped) {
         size_t index = 0;
         for (; shipped[index]; index++)

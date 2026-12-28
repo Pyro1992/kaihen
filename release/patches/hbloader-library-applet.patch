@@ -1,0 +1,208 @@
+diff --git a/switch2/clean_main.cpp b/switch2/clean_main.cpp
+index d78adfc..c851adf 100644
+--- a/switch2/clean_main.cpp
++++ b/switch2/clean_main.cpp
+@@ -15,6 +15,10 @@ extern "C" {
+ }
+ #include <kaihen.h>
+ 
++// libnx, not in its headers (applet.c).
++extern "C" u32 __nx_applet_type;
++extern "C" u32 __nx_applet_exit_mode;
++
+ namespace {
+ 
+ constexpr char MenuPath[] = "sdmc:/hbmenu.nro";
+@@ -39,6 +43,17 @@ constexpr u64 GameSyscallHints[3] = {
+ 
+ alignas(16) u8 g_nro_stack[0x100000];
+ 
++// kaiHEN can start this loader in place of the Album, a library applet
++// ([hbloader] album). The applet policy allows 0x01-0x29, 0x34, 0x35, 0x51,
++// 0x52 and 0x80.
++constexpr u64 AlbumProgramId = UINT64_C(0x040000000000100d);
++constexpr u64 AppletSyscallHints[3] = {
++    UINT64_C(0x003003fffffffffe),
++    UINT64_C(0x0000000000060000),
++    UINT64_C(0x1),
++};
++bool g_library_applet = false;
++
+ // The loader's half of the thread's TLS (0x100..0x200), which holds libnx's
+ // ThreadVars: the reent and thread pointers. An NRO built with libnx's
+ // runtime replaces them with its own, so restore the loader's after each
+@@ -100,6 +115,71 @@ size_t pageAlign(size_t size) {
+     return (size + PageSize - 1) & ~(PageSize - 1);
+ }
+ 
++// Takes the session on HEN's SM proxy that HEN left for this process in FS's
++// handoff broker, and uses it as SM from here on. The Album's own SM session
++// does not give out ldr:ro. HEN looks for a new Album a few times a second, so
++// the session may not be there yet.
++Result useHenServiceManager() {
++    constexpr u32 TakeHandoff = 0x4b480002;
++    constexpr u32 Attempts = 100;
++    constexpr s64 RetryNs = 100000000;
++
++    Service fs = {};
++    Result rc = smGetService(&fs, "fsp-srv");
++    if (R_FAILED(rc)) {
++        return rc;
++    }
++    Handle session = INVALID_HANDLE;
++    for (u32 attempt = 0; attempt < Attempts; attempt++) {
++        rc = serviceDispatch(&fs, TakeHandoff,
++            .in_send_pid = true,
++            .out_handle_attrs = {SfOutHandleAttr_HipcMove},
++            .out_handles = &session,
++        );
++        if (R_SUCCEEDED(rc)) {
++            break;
++        }
++        svcSleepThread(RetryNs);
++    }
++    serviceClose(&fs);
++    if (R_FAILED(rc)) {
++        return rc;
++    }
++    smExit();
++    g_sm_open = false;
++    smAddOverrideHandle(smEncodeName("sm:"), session);
++    rc = smInitialize();
++    g_sm_open = R_SUCCEEDED(rc);
++    return rc;
++}
++
++// Ends the process. A library applet first tells AM that it is done, so that
++// the HOME Menu comes back. appletExit does that on its second call; the first
++// one only keeps the applet session for it (libnx's applet.c).
++[[noreturn]] void exitProcess() {
++    if (g_library_applet) {
++        if (g_sm_open) {
++            smExit();
++            g_sm_open = false;
++        }
++        hosversionSet(MAKEHOSVERSION(20, 0, 0));
++        __nx_applet_type = AppletType_LibraryApplet;
++        __nx_applet_exit_mode = 1;
++        if (R_SUCCEEDED(smInitialize())) {
++            for (u32 round = 0; round < 2; round++) {
++                if (R_FAILED(appletInitialize())) {
++                    break;
++                }
++                appletExit();
++            }
++            // AM ends the process.
++            svcSleepThread(2000000000);
++        }
++    }
++    svcExitProcess();
++    __builtin_unreachable();
++}
++
+ Result getHomebrewSession(Service* out) {
+     return kaihenOpenHomebrewSession(ldrRoGetServiceSession(), out);
+ }
+@@ -512,6 +592,23 @@ Result loadProgram(CleanPlatform* platform, const char* path, u64* out_entry) {
+ 
+ void writeLoadFailure(FsFileSystem* sd, const char* program, Result rc);
+ 
++// A program linked with a libounce before library applet graphics cannot show
++// a picture in the Album. One that ends with an error there takes the HOME Menu
++// down with it, so the loader does not start it. The startup code tells: the
++// program's own, or its runtime library's when it is dynamically linked.
++Result checkLibraryApplet(u64 entry) {
++    constexpr size_t HeaderBytes = 0x1000;
++    NroOunceInfo ounce = {};
++    if (nroGetOunceInfo(reinterpret_cast<const void*>(entry), HeaderBytes, &ounce) &&
++        ounce.platform == NroPlatform_Switch2 && ounce.version >= 2) {
++        return 0;
++    }
++    std::snprintf(g_images.message, sizeof(g_images.message),
++                  "built without library applet graphics: rebuild it with a newer libounce, "
++                  "or start hbmenu from a game");
++    return MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer);
++}
++
+ Result mapImage(void* opaque, const char* path, HbloaderMappedImage* out) {
+     auto* platform = static_cast<CleanPlatform*>(opaque);
+     std::snprintf(platform->loaded_path, sizeof(platform->loaded_path), "%s", path);
+@@ -523,7 +620,10 @@ Result mapImage(void* opaque, const char* path, HbloaderMappedImage* out) {
+     platform->occupied = 0;
+ 
+     u64 entry = 0;
+-    const Result rc = loadProgram(platform, path, &entry);
++    Result rc = loadProgram(platform, path, &entry);
++    if (R_SUCCEEDED(rc) && g_library_applet) {
++        rc = checkLibraryApplet(entry);
++    }
+     if (R_FAILED(rc)) {
+         writeLoadFailure(&platform->sd, path, rc);
+         u64 unloaded = 0;
+@@ -811,6 +911,11 @@ bool releaseEndedThread(const ThreadVars& vars) {
+ // that the pause took effect. The thread stays paused: either it is parked,
+ // or the loader ends the process.
+ bool pauseLeftThread(Handle handle) {
++    // An applet's policy has neither syscall, and a forbidden one ends the
++    // process without AM knowing. The loader then ends the process itself.
++    if (g_library_applet) {
++        return false;
++    }
+     ThreadContext context = {};
+     return R_SUCCEEDED(svcSetThreadActivity(handle, ThreadActivity_Paused)) &&
+         R_SUCCEEDED(svcGetThreadContext3(&context, handle));
+@@ -947,7 +1052,7 @@ Result unloadImage(void* opaque, const HbloaderMappedImage*) {
+             HbloaderLeakReport leaks;
+             hbloaderCompareSnapshots(&g_baseline, &g_current, &leaks);
+             writeCleanupStatus(&platform->sd, platform->loaded_path, leaks);
+-            svcExitProcess();
++            exitProcess();
+         }
+     }
+ 
+@@ -1007,11 +1112,12 @@ Result prepareConfig(void* opaque, HbloaderConfigInput* out) {
+     out->modules_info = g_images.info.module_count != 0 ? reinterpret_cast<u64>(&g_images.info) : 0;
+     out->heap_address = reinterpret_cast<u64>(platform->staging + platform->occupied);
+     out->heap_size = platform->capacity - platform->occupied;
+-    out->syscall_hints[0] = GameSyscallHints[0];
+-    out->syscall_hints[1] = GameSyscallHints[1];
+-    out->syscall_hints[2] = GameSyscallHints[2];
++    const u64* const hints = g_library_applet ? AppletSyscallHints : GameSyscallHints;
++    out->syscall_hints[0] = hints[0];
++    out->syscall_hints[1] = hints[1];
++    out->syscall_hints[2] = hints[2];
+     out->hos_version = MAKEHOSVERSION(20, 0, 0);
+-    out->is_application = 1;
++    out->is_application = !g_library_applet;
+     out->notice = notice;
+     out->notice_size = sizeof(notice);
+     // Each program's frame rate starts from nothing, in the loader's counter
+@@ -1131,8 +1237,18 @@ int main() {
+         return 1;
+     }
+ 
+-    Result rc = ldrRoInitialize();
++    u64 program_id = 0;
++    Result rc = svcGetInfo(&program_id, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
++    g_library_applet = R_SUCCEEDED(rc) && program_id == AlbumProgramId;
++    if (g_library_applet && R_FAILED(useHenServiceManager())) {
++        exitProcess();
++    }
++
++    rc = ldrRoInitialize();
+     if (R_FAILED(rc)) {
++        if (g_library_applet) {
++            exitProcess();
++        }
+         return 1;
+     }
+ 
+@@ -1147,5 +1263,8 @@ int main() {
+         serviceClose(&hen);
+     }
+     ldrRoExit();
++    if (g_library_applet) {
++        exitProcess();
++    }
+     return R_FAILED(rc) ? 1 : 0;
+ }

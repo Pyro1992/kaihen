@@ -207,6 +207,17 @@ With `[modules] creport` on, LayeredFS serves kaiHEN's creport replacement
 `creport` then has a view even without mods. HEN writes the setting into the
 binding table along with `[modules] attach`.
 
+With `[hbloader] album` on, the Album (`040000000000100D`) gets nx-hbloader
+(`sdmc:/kaihen/bin/game/main`) as its `rtld` in the same way, so that opening
+the Album opens hbmenu. The Album's own policy stays in force. It does not
+allow `ldr:ro`, so HEN leaves a session on its SM proxy for the Album's process
+in the handoff broker (`handoff_broker.hpp`), and nx-hbloader takes it there. While the
+override button is held, HEN turns the setting off in the binding table, so
+that the Album starts with its own code only. The release's
+`exefs_patches/album-hbmenu` patches that code: without it, the Album's screen
+stays grey once a homebrew program ran in its place, until the next reboot. The
+patch fits one build of the Album (see `release/album/make_ips.py`).
+
 The view is bound to that CodeFS object (`codefs_bindings`) until its final
 release. A package member is a window into `exefs.nsp`
 (`codefs_package_runtime.cpp`). An NSO with a matching IPS patch becomes a
