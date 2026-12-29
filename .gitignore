@@ -8,3 +8,4 @@
 /build/
 /sdout.zip
 .DS_Store
+dist/
