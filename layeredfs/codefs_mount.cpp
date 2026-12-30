@@ -505,7 +505,7 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                                      CodeFsMountWorkspace* workspace,
                                      bool add_module,
                                      const CodeFsModuleFolders* folders,
-                                     bool serve_creport) {
+                                     bool serve_creport, bool serve_album) {
     const CodeFsScanResult no_scan = {CodeFsScanStatus::InvalidInput, 0};
     if (!native_filesystem || !sd_filesystem || !workspace) {
         return {CodeFsMountStatus::InvalidInput,
@@ -542,9 +542,12 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
         listModules(sd_filesystem, file_methods, directory_methods, workspace,
                     folders, requested_program_id);
     uint64_t rtld_size = 0;
-    const bool rtld = serve_creport &&
-        requested_program_id == CreportProgramId &&
-        sdFileSize(sd_filesystem, file_methods, CreportPath, &rtld_size);
+    const char* const rtld_path =
+        serve_creport && requested_program_id == CreportProgramId ? CreportPath
+        : serve_album && requested_program_id == AlbumProgramId ? HomebrewLoaderPath
+        : nullptr;
+    const bool rtld = rtld_path &&
+        sdFileSize(sd_filesystem, file_methods, rtld_path, &rtld_size);
     if (!has_mods && !workspace->module_count && !rtld) {
         return {CodeFsMountStatus::NativeOnly,
                 CodeFsIdentityStatus::NotChecked, loose_scan,
@@ -607,7 +610,8 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                            static_cast<uint32_t>(added)))
         added++;
     workspace->module_count = added;
-    // kaiHEN's creport is creport's rtld unless a mod brings its own.
+    // kaiHEN's creport is creport's rtld, and nx-hbloader the Album's, unless
+    // a mod brings its own.
     const bool rtld_added = rtld && view_count < CodeFsMaxFiles &&
         !findCodeFsViewEntry(workspace->view, view_count, "/rtld");
     if (rtld_added) {
@@ -618,9 +622,11 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
         entry.size = rtld_size;
         entry.source = CodeFsSource::Module;
         entry.source_index = 0;
-        // creport is not a game, so its rtld is its only module.
-        for (size_t index = 0; index < sizeof(CreportPath); index++)
-            workspace->module_paths[0][index] = CreportPath[index];
+        // Neither program is a game, so the rtld is its only module.
+        size_t index = 0;
+        for (; rtld_path[index]; index++)
+            workspace->module_paths[0][index] = rtld_path[index];
+        workspace->module_paths[0][index] = '\0';
         workspace->module_count = 1;
     } else if (!added && !has_mods) {
         return {CodeFsMountStatus::NativeOnly, identity.status, native_scan,

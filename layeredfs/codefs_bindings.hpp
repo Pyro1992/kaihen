@@ -40,6 +40,9 @@ struct CodeFsModuleSettings {
     uint32_t attach;
     /// Whether creport's view gets kaiHEN's creport.
     uint32_t creport;
+    /// Whether the Album's view gets nx-hbloader, so that it opens hbmenu. HEN
+    /// clears it while the override button is held.
+    uint32_t album;
     uint32_t override_count;
     CodeFsModuleOverride overrides[CodeFsModuleOverrideCapacity];
 };

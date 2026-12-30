@@ -28,6 +28,7 @@ for a missing key or a value that does not parse, HEN uses the default
 | `modules` | `attach` | `1` | `1`: LayeredFS adds kaiHEN's attach module to every 64-bit game, so that RO holds the game's process handle while it runs and plugins can reach the game, and the modules that running plugins add to games (`../attach/README.md`). `0`: games run unchanged. Needs LayeredFS. |
 | `modules` | `creport` | `1` | `1`: LayeredFS adds kaiHEN's creport replacement to the system's `creport` as its `rtld`, so that a crashing program leaves a full report in the error log (`../creport/README.md`). `0`: `creport` runs unchanged unless a mod gives it an `rtld` of its own. Needs LayeredFS. |
 | `hbloader` | `override_key` | `R` | The button that, held when a game starts, opens hbmenu: `A`, `B`, `X`, `Y`, `LS`, `RS`, `L`, `R`, `ZL`, `ZR`, `PLUS`, `MINUS`, `DLEFT`, `DUP`, `DRIGHT` or `DDOWN`, as in Atmosphère's `override_config.ini`. Atmosphère's `!` (hbmenu unless the button is held) is not supported. |
+| `hbloader` | `album` | `1` | `1`: opening the Album from the HOME Menu opens hbmenu, which then runs as an applet; with `override_key` held, the Album opens. Programs need a libounce with library applet graphics there; nx-hbloader does not start others. `0`: the Album opens as usual. Needs LayeredFS. |
 | `log` | `sd` | `0` | `1`/`true`: HEN appends its diagnostics to `sdmc:/kaihen/hen-log.txt` every two seconds. `0`/`false`: no log. |
 
 A game's own section, `[game.<program ID>]` with the program ID in 16 hex

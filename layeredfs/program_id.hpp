@@ -16,6 +16,9 @@ inline constexpr bool isApplicationProgramId(std::uint64_t program_id) {
     return (space == 0x01 || space == 0x04) && id >= 0x10000;
 }
 
+/// The Album, a library applet that the HOME Menu starts.
+inline constexpr std::uint64_t AlbumProgramId = 0x040000000000100d;
+
 /// Whether LayeredFS may serve a program's code from the SD card. That is
 /// every program in the 01 and 04 namespaces: games, system programs and
 /// applets. The programs in package2 (FS, Loader, NCM, PM, SM and boot)

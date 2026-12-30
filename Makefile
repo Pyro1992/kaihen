@@ -31,6 +31,7 @@ $(COMPONENTS):
 #   kaihen/bin/game/main   nx-hbloader, at the commit the Dockerfile pins, with
 #                          release/patches/hbloader-*.patch applied (fetched and
 #                          built once, into build/release/nx-hbloader)
+#   kaihen/exefs_patches/album-hbmenu/   the patch for the real Album (release/album)
 #   kaihen/bootstrap.bin   the native bootstrap, which Civ-Autoloader reads
 # and, from the kaiHEN release zip BASE_ZIP (downloaded once from BASE_URL into
 # build/release/, or a local file: make sdout BASE_ZIP=path/to/kaiHEN.zip):
@@ -76,6 +77,7 @@ sdout: all $(HBLOADER_MAIN) $(BASE_ZIP)
 	cp attach/build/subsdk $(SDOUT)/kaihen/bin/attach/subsdk
 	cp creport/build/rtld $(SDOUT)/kaihen/bin/creport/rtld
 	cp $(HBLOADER_MAIN) $(SDOUT)/kaihen/bin/game/main
+	python3 release/album/make_ips.py $(SDOUT)/kaihen/exefs_patches/album-hbmenu
 	cp bootstrap/build/bootstrap.bin $(SDOUT)/kaihen/bootstrap.bin
 	rm -rf $(BASE_DIR)
 

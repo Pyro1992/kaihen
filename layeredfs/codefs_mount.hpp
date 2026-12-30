@@ -19,6 +19,7 @@
 #include "codefs_identity.hpp"
 #include "codefs_package.hpp"
 #include "codefs_scan.hpp"
+#include "program_id.hpp"
 #include "sd_tree_scan.hpp"
 
 namespace LayeredFs {
@@ -81,7 +82,8 @@ struct CodeFsMountWorkspace {
     /// For an R launch of a Switch 1 game (prepareCodeFsHomebrewMount): the
     /// SD file served as the game's rtld. Empty for a mod view.
     char rtld_path[CodeFsModPathCapacity];
-    /// The SD files of kaiHEN's attach module and the plugins'.
+    /// The SD files of kaiHEN's attach module and the plugins', or the one
+    /// file that is creport's or the Album's rtld.
     char module_paths[CodeFsMaxModules][CodeFsModulePathCapacity];
     uint64_t module_sizes[CodeFsMaxModules];
     /// The mount's own copy of the binding table's module folders.
@@ -131,7 +133,8 @@ static_assert(sizeof(CreportPath) <= CodeFsModPathCapacity);
 /// there are such files: such a game gets a view even without mods. Modules
 /// that find no free slot are left out. With @p serve_creport, creport's view
 /// gets kaiHEN's creport (CreportPath) as its rtld, when that file exists and
-/// the view has no rtld of its own.
+/// the view has no rtld of its own. With @p serve_album, the Album's view gets
+/// nx-hbloader (HomebrewLoaderPath) as its rtld under the same conditions.
 CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                                      void* sd_filesystem,
                                      uint64_t requested_program_id,
@@ -140,7 +143,8 @@ CodeFsMountResult prepareCodeFsMount(void* native_filesystem,
                                      CodeFsMountWorkspace* workspace,
                                      bool add_module = false,
                                      const CodeFsModuleFolders* folders = nullptr,
-                                     bool serve_creport = false);
+                                     bool serve_creport = false,
+                                     bool serve_album = false);
 
 /// nx-hbloader on the SD card, as the release installs it.
 inline constexpr char HomebrewLoaderPath[] = "/kaihen/bin/game/main";

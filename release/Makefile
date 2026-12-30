@@ -9,6 +9,9 @@
 #     kaihen/bin/game/main       nx-hbloader
 #     kaihen/bin/attach/subsdk   the attach module that LayeredFS adds to games
 #     kaihen/bin/creport/rtld    the rtld that LayeredFS adds to creport
+#     kaihen/exefs_patches/album-hbmenu/
+#                                the patch with which the real Album still opens
+#                                after hbmenu ran in its place (release/album)
 #     kaihen/bootstrap.bin       the native bootstrap, for loaders that read it
 #                                from the card (Civ-Autoloader)
 #     kaihen/lib/                the shared libraries of dynamically linked
@@ -142,6 +145,7 @@ stage: kaihen $(HBLOADER)/build/clean/main \
 	cp attach/build/subsdk $(STAGE)/sdcard/kaihen/bin/attach/subsdk
 	cp creport/build/rtld $(STAGE)/sdcard/kaihen/bin/creport/rtld
 	cp $(HBLOADER)/build/clean/main $(STAGE)/sdcard/kaihen/bin/game/main
+	python3 release/album/make_ips.py $(STAGE)/sdcard/kaihen/exefs_patches/album-hbmenu
 	cp $(SHARED_LIBRARIES) $(STAGE)/sdcard/kaihen/lib/
 	sh release/system-manifest.sh "$(VERSION)" $(STAGE)/sdcard $(SYSTEM_COMPONENTS)
 	cp $(OUNCESHELL)/build/switch2/ounceshell.nro $(STAGE)/sdcard/switch/ounceshell/

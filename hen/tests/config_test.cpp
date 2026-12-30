@@ -35,6 +35,7 @@ void testDefaults() {
     assert(config.layeredfs_enabled);
     assert(config.modules_attach);
     assert(config.modules_creport);
+    assert(config.hbloader_album);
     assert(config.hbloader_override_button == KaihenButton_R);
     assert(!config.log_sd);
     assert(!problems.malformed_lines && !problems.invalid_values);
@@ -117,6 +118,8 @@ void testModulesAndGames() {
         "[modules]\n"
         "attach = 1\n"
         "creport = 0\n"
+        "[hbloader]\n"
+        "album = 0\n"
         "[game.0400486024dec000]\n"
         "attach = 0\n"
         "[game.0400F2C0115B6001]\n"
@@ -124,6 +127,7 @@ void testModulesAndGames() {
         "[game.0400486024dec000]\n"
         "attach = 0\n",
         &problems);
+    assert(!config.hbloader_album);
     assert(config.modules_attach && !config.modules_creport &&
            config.game_count == 2);
     assert(config.games[0].program_id == 0x0400486024dec000ull &&

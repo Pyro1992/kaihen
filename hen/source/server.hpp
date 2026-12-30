@@ -168,6 +168,7 @@ class HenServer {
     void stepPluginAction();
     void beginPluginAction();
     void publishApplication();
+    void serveAlbum();
     void finishPluginAction(const PluginLauncher::Outcome& outcome);
     HenPluginActionStatus pluginActionStatus() const;
 
@@ -242,6 +243,9 @@ class HenServer {
     static constexpr u64 PublishUnknown = ~static_cast<u64>(0);
     u64 published_program_ = PublishUnknown;
     u64 application_next_poll_ = 0;
+    /// The Album process that HEN last left an SM proxy session for, or 0.
+    u64 album_process_ = 0;
+    u64 album_next_poll_ = 0;
     HenStatus status_ = {};
     KaihenConfig config_ = {};
     GameArm game_ = {};
